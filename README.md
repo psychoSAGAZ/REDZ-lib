@@ -11,17 +11,22 @@ local PlayerMouse = Player:GetMouse()
 local MyLibrary = {
     Themes = {
 		Customize = {
-			["Color Hub 1"] = ColorSequence.new({
-				ColorSequenceKeypoint.new(0.00, Color3.fromRGB(0, 0, 0)),
-				ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 0, 0)),
-				ColorSequenceKeypoint.new(1.00, Color3.fromRGB(0, 0, 0))
-			}),
-			["Color Hub 2"] = Color3.fromRGB(114, 0, 0),
-			["Color Stroke"] = Color3.fromRGB(84, 0, 0),
-			["Color Theme"] = Color3.fromRGB(255, 0, 0),
-			["Color Text"] = Color3.fromRGB(238, 255, 63),
-			["Color Dark Text"] = Color3.fromRGB(0, 255, 109)
-		}
+            ["Color Hub 1"] = ColorSequence.new({
+                ColorSequenceKeypoint.new(0.00, Color3.fromRGB(0, 0, 0)),
+                ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 0, 0)),
+                ColorSequenceKeypoint.new(1.00, Color3.fromRGB(0, 0, 0))
+            }),
+            ["Color Hub 2"] = Color3.fromRGB(114, 0, 0),
+            ["Color Stroke"] = Color3.fromRGB(84, 0, 0),
+            ["Color Theme"] = Color3.fromRGB(255, 0, 0),
+            ["Color Text"] = Color3.fromRGB(238, 255, 63),
+            ["Color Dark Text"] = Color3.fromRGB(0, 255, 109),
+
+            -- ⬇️ IMAGENS PADRÃO DO TEMA
+            ["HubImage"]      = "https://cdn.discordapp.com/attachments/1548142290323640411/1549935068917661796/file_000000001d70820e9b5e7b24883b432b.png?ex=6ac241c4&is=6ac0f044&hm=9963441f1e367460ba23dd4e07f76a273a23ed62d82bcb7ea98cb1ef8ac7fa1e&",
+            ["MinimizeImage"] = "https://cdn.discordapp.com/attachments/1548142290323640411/1551719479921348659/file_00000000d864820ea7af9197cb2581ba.png?ex=6ac22821&is=6ac0d6a1&hm=a5b4aa85a014245aed3e39c9b7893361c2288bf14287355012832edd91a8ebe0&",
+            ["TopbarImage"]   = "https://cdn.discordapp.com/attachments/1548142290323640411/1549938098371297450/file_0000000064cc820e9c9e1c5fa32089df.png?ex=6ac19bd7&is=6ac04a57&hm=60c69eecbbe6d296fc80e801bf1d26426f879adc91211d2f966fd63a822a2a36&",
+        },
 },
     Info = {
         Version = "1.1.0"
@@ -611,10 +616,6 @@ local function SaveJson(FileName, save)
     end
 end
 
-local DEFAULT_HUB_IMAGE = "https://cdn.discordapp.com/attachments/1548142290323640411/1549935068917661796/file_000000001d70820e9b5e7b24883b432b.png?ex=6aba58c4&is=6ab90744&hm=cb14866fa071b4bad8edf5ef21ca7bc47c06a69e34dc44f7b646b9975a0a96f5&"
-local DEFAULT_MINIMIZE_IMAGE = "https://cdn.discordapp.com/attachments/1548142290323640411/1551719479921348659/file_00000000d864820ea7af9197cb2581ba.png?ex=6abae7e1&is=6ab99661&hm=eead845a715adfa89111044e38bb2be93b3b6b4ad15d740cb7cf3b7c161e2333&"
-local DEFAULT_TOP_BAR_IMAGE = "https://cdn.discordapp.com/attachments/1548142290323640411/1549938098371297450/file_0000000064cc820e9c9e1c5fa32089df.png?ex=6aba5b97&is=6ab90a17&hm=87b9e79e8540e58b8112f1687f7de44fd4a1c2e7294c0f51105478c8e37c5a68&"
-
 local IMAGES_FOLDER = LibFolder .. "/imagens"
 local JSON_FILE_PATH = IMAGES_FOLDER .. "/imagens.json"
 
@@ -627,102 +628,143 @@ end)
 local requestFunc = request or http_request or (syn and syn.request)
 local getAssetFunc = getcustomasset or getsynasset
 
-local function LoadImageSettings()
-    local defaultData = {
-    HubImage = DEFAULT_HUB_IMAGE,
-    MinimizeImage = DEFAULT_MINIMIZE_IMAGE,
-    TopbarImage = DEFAULT_TOP_BAR_IMAGE
+-- ═══════════════════════════════════════════════════════════
+-- NOMES FIXOS DOS ARQUIVOS DE IMAGEM
+-- Cada tipo salva SEMPRE no mesmo arquivo (sobrescreve)
+-- ═══════════════════════════════════════════════════════════
+local IMAGE_FILES = {
+    Hub      = IMAGES_FOLDER .. "/ImageHub.png",
+    Topbar   = IMAGES_FOLDER .. "/ImageTopbar.png",
+    Minimize = IMAGES_FOLDER .. "/ImageMinimize.png",
 }
-    if isfile and isfile(JSON_FILE_PATH) then
-        local ok, decoded = pcall(function()
-            return HttpService:JSONDecode(readfile(JSON_FILE_PATH))
-        end)
-        if ok and type(decoded) == "table" then
-            return decoded
-        end
-    else
-        SaveJson(JSON_FILE_PATH, defaultData) -- usa a funÃ§Ã£o existente
-    end
-    return defaultData
-end
 
-local function SaveImageSettings(data)
-    SaveJson(JSON_FILE_PATH, data)
-end
+-- Guarda o último link usado para cada imagem (só pra detectar mudanças)
+local LastImageLinks = {
+    Hub      = nil,
+    Topbar   = nil,
+    Minimize = nil,
+}
 
--- Guarda o último link usado para cada imagem
-local LastImageLinks = {}
-
-local LastImageLinks = {}
-
-local function ProcessAndApplyImage(objectTarget, imageInput, namePrefix)
-    if not objectTarget or type(imageInput) ~= "string" or imageInput == "" then
-        if objectTarget and (objectTarget:IsA("ImageLabel") or objectTarget:IsA("ImageButton")) then
-            objectTarget.Image = ""
-        end
+-- ═══════════════════════════════════════════════════════════
+-- ProcessAndApplyImage (reescrito com nome FIXO)
+-- kind = "Hub" | "Topbar" | "Minimize"
+-- ═══════════════════════════════════════════════════════════
+local function ProcessAndApplyImage(objectTarget, imageInput, kind)
+    if not objectTarget then return "" end
+    if type(kind) ~= "string" or not IMAGE_FILES[kind] then
+        warn("[Images] kind inválido:", tostring(kind))
         return ""
     end
 
+    -- Se não é uma ImageLabel/ImageButton, ignora silenciosamente
+    local isImage = objectTarget:IsA("ImageLabel") or objectTarget:IsA("ImageButton")
+
+    -- Sem imagem
+    if type(imageInput) ~= "string" or imageInput == "" then
+        if isImage then objectTarget.Image = "" end
+        return ""
+    end
+
+    -- ═══════════ Caso 1: Link HTTP ═══════════
     if imageInput:find("https://") or imageInput:find("http://") then
         if not requestFunc or not getAssetFunc then
-            warn("Executor não suporta request/getcustomasset.")
+            warn("[Images] Executor não suporta request/getcustomasset.")
             return imageInput
         end
 
-        -- ⚠️ USA NOME ÚNICO POR LINK (hash) para contornar cache do executor
-        local linkHash = 0
-        for i = 1, #imageInput do
-            linkHash = (linkHash * 31 + string.byte(imageInput, i)) % 2147483647
-        end
-        local fileName = IMAGES_FOLDER .. "/" .. namePrefix .. "_" .. tostring(linkHash) .. ".png"
+        local fileName = IMAGE_FILES[kind]
 
-        -- 1. Se o arquivo já existe, usa direto
-        if isfile and isfile(fileName) then
+        -- Se é o MESMO link da última vez, aplica direto do arquivo em cache
+        if LastImageLinks[kind] == imageInput and isfile and isfile(fileName) then
             local assetPath = getAssetFunc(fileName)
-            if objectTarget:IsA("ImageLabel") or objectTarget:IsA("ImageButton") then
-                objectTarget.Image = assetPath
-            end
-            LastImageLinks[namePrefix] = imageInput
+            if isImage then objectTarget.Image = assetPath end
             return assetPath
         end
 
-        -- 2. Limpa referência visual e baixa novo
-        if objectTarget:IsA("ImageLabel") or objectTarget:IsA("ImageButton") then
-            objectTarget.Image = ""
+        -- ⚠️ Se o arquivo já existe mas o link é diferente, deleta pra forçar sobrescrita limpa
+        if isfile and isfile(fileName) then
+            pcall(delfile, fileName)
         end
 
-        local response = requestFunc({
+        -- Limpa visualmente enquanto baixa
+        if isImage then objectTarget.Image = "" end
+
+        local ok, response = pcall(requestFunc, {
             Url = imageInput,
             Method = "GET",
             Headers = {["User-Agent"] = "Mozilla/5.0"}
         })
 
-        if response and response.Body then
-            writefile(fileName, response.Body)
-            LastImageLinks[namePrefix] = imageInput
+        if ok and response and response.Body then
+            local okWrite = pcall(writefile, fileName, response.Body)
+            if not okWrite then
+                warn("[Images] Falha ao salvar arquivo: " .. fileName)
+                return imageInput
+            end
+
+            LastImageLinks[kind] = imageInput
 
             local assetPath = getAssetFunc(fileName)
-            if objectTarget:IsA("ImageLabel") or objectTarget:IsA("ImageButton") then
+            if isImage then
                 objectTarget.Image = ""
-                task.wait()
+                task.wait()  -- dá 1 frame pro executor registrar o asset
                 objectTarget.Image = assetPath
             end
             return assetPath
         else
-            warn("Falha ao baixar imagem: " .. tostring(imageInput))
+            warn("[Images] Falha ao baixar imagem: " .. tostring(imageInput))
             return imageInput
         end
-    else
-        local formattedId = imageInput
-        if not imageInput:find("rbxassetid://") and not imageInput:find("rbxasset://") then
-            formattedId = "rbxassetid://" .. imageInput
-        end
-        LastImageLinks[namePrefix] = imageInput
-        if objectTarget:IsA("ImageLabel") or objectTarget:IsA("ImageButton") then
-            objectTarget.Image = formattedId
-        end
-        return formattedId
     end
+
+    -- ═══════════ Caso 2: rbxassetid:// ou ID puro ═══════════
+    local formattedId = imageInput
+    if not imageInput:find("rbxassetid://") and not imageInput:find("rbxasset://") then
+        formattedId = "rbxassetid://" .. imageInput
+    end
+
+    -- Para assets do Roblox não salvamos arquivo, apenas memorizamos
+    LastImageLinks[kind] = imageInput
+    if isImage then objectTarget.Image = formattedId end
+    return formattedId
+end
+
+-- ═══════════════════════════════════════════════════════════
+-- JSON que guarda apenas o LINK atual (não os arquivos em si)
+-- ═══════════════════════════════════════════════════════════
+local JSON_FILE_PATH = IMAGES_FOLDER .. "/imagens.json"
+
+local function GetDefaultThemeImages()
+    local theme = MyLibrary.Themes[MyLibrary.Save.Theme] or {}
+    return {
+        HubImage      = theme["HubImage"]      or "",
+        MinimizeImage = theme["MinimizeImage"] or "",
+        TopbarImage   = theme["TopbarImage"]   or "",
+    }
+end
+
+local function LoadImageSettings()
+    local defaults = GetDefaultThemeImages()
+
+    if isfile and isfile(JSON_FILE_PATH) then
+        local ok, decoded = pcall(function()
+            return HttpService:JSONDecode(readfile(JSON_FILE_PATH))
+        end)
+        if ok and type(decoded) == "table" then
+            -- Garante que todas as chaves existam
+            defaults.HubImage      = decoded.HubImage      or defaults.HubImage
+            defaults.MinimizeImage = decoded.MinimizeImage or defaults.MinimizeImage
+            defaults.TopbarImage   = decoded.TopbarImage   or defaults.TopbarImage
+            return defaults
+        end
+    else
+        SaveJson(JSON_FILE_PATH, defaults)
+    end
+    return defaults
+end
+
+local function SaveImageSettings(data)
+    SaveJson(JSON_FILE_PATH, data)
 end
 
 local CurrentImageSettings = LoadImageSettings()
@@ -881,6 +923,15 @@ local function ButtonFrame(Instance, Title, Description, HolderSize)
     return Frame, Label
 end
 
+-- ═══════════════════════════════════════════════════════════
+-- HELPER: Retorna o valor de imagem do tema atual
+-- ═══════════════════════════════════════════════════════════
+local function GetThemeImage(key)
+    local theme = MyLibrary.Themes[MyLibrary.Save.Theme]
+    if not theme then return nil end
+    return theme[key]
+end
+
 -- ==================== CORREÃ‡ÃƒO: GetColor agora reconhece TextBox ====================
 local function GetColor(Instance)
     if Instance:IsA("Frame") then
@@ -979,6 +1030,7 @@ function MyLibrary:SetTheme(NewTheme)
 
     Connection:FireConnection("ThemeChanged", NewTheme)
 
+    -- ─────── Cores ───────
     for _, Val in ipairs(MyLibrary.Instances) do
         local ok, err = pcall(function()
             if Val.Type == "Gradient" then
@@ -1001,6 +1053,40 @@ function MyLibrary:SetTheme(NewTheme)
             warn("Erro ao atualizar tema para", Val.Instance:GetFullName(), err)
         end
     end
+
+    -- ─────── Imagens do tema ───────
+    -- Só aplica se o tema tiver a chave definida
+    task.spawn(function()
+    local hubImg = GetThemeImage("HubImage")
+    local minImg = GetThemeImage("MinimizeImage")
+    local topImg = GetThemeImage("TopbarImage")
+
+    if hubImg and hubImg ~= "" then
+        CurrentImageSettings.HubImage = hubImg
+        if MyLibrary.HubImageLabel then
+            LastImageLinks["Hub"] = nil
+            ProcessAndApplyImage(MyLibrary.HubImageLabel, hubImg, "Hub")   -- ✅
+        end
+    end
+
+    if minImg and minImg ~= "" then
+        CurrentImageSettings.MinimizeImage = minImg
+        if MyLibrary.MinimizeExternalButton then
+            LastImageLinks["Minimize"] = nil                               -- ✅ mudou
+            ProcessAndApplyImage(MyLibrary.MinimizeExternalButton, minImg, "Minimize")  -- ✅
+        end
+    end
+
+    if topImg and topImg ~= "" then
+        CurrentImageSettings.TopbarImage = topImg
+        if MyLibrary.TopbarImageLabel then
+            LastImageLinks["Topbar"] = nil                                 -- ✅ mudou
+            ProcessAndApplyImage(MyLibrary.TopbarImageLabel, topImg, "Topbar")  -- ✅
+        end
+    end
+
+    SaveImageSettings(CurrentImageSettings)
+end)
 end
 
 function MyLibrary:SetScale(NewScale)
@@ -1069,20 +1155,53 @@ function MyLibrary:SetHubTransparency(value)
     end
 end
 
-function MyLibrary:SetTopbarImage(imageInput)
-    local imageLabel = MyLibrary.TopbarImageLabel
-    if not imageLabel then warn("TopbarImageLabel nï¿½o encontrado.") return end
-    local result = ProcessAndApplyImage(imageLabel, imageInput, "ImageTopbar")
-    -- Salve sempre, independente do resultado
-    CurrentImageSettings.TopbarImage = imageInput
+
+function MyLibrary:ResetHubImage()
+    local imageLabel = MyLibrary.HubImageLabel
+    if not imageLabel then return end
+
+    local themeImg = GetThemeImage("HubImage")
+    if not themeImg or themeImg == "" then
+        warn("Tema atual não possui HubImage definida.")
+        return
+    end
+
+    LastImageLinks["Hub"] = nil
+    ProcessAndApplyImage(imageLabel, themeImg, "Hub")   -- ✅
+    CurrentImageSettings.HubImage = themeImg
+    SaveImageSettings(CurrentImageSettings)
+end
+
+function MyLibrary:ResetMinimizeImage()
+    local minimizeBtn = ScreenGui:FindFirstChild("MinimizeExternalButton")
+    if not minimizeBtn then return end
+
+    local themeImg = GetThemeImage("MinimizeImage")
+    if not themeImg or themeImg == "" then
+        warn("Tema atual não possui MinimizeImage definida.")
+        return
+    end
+
+    LastImageLinks["Minimize"] = nil                    -- ✅
+    ProcessAndApplyImage(minimizeBtn, themeImg, "Minimize")   -- ✅
+    CurrentImageSettings.MinimizeImage = themeImg
     SaveImageSettings(CurrentImageSettings)
 end
 
 function MyLibrary:ResetTopbarImage()
     local imageLabel = MyLibrary.TopbarImageLabel
     if not imageLabel then return end
-    LastImageLinks["ImageTopbar"] = nil  -- ⚠️ força re-download
-    ProcessAndApplyImage(imageLabel, DEFAULT_TOP_BAR_IMAGE, "ImageTopbar")
+
+    local themeImg = GetThemeImage("TopbarImage")
+    if not themeImg or themeImg == "" then
+        warn("Tema atual não possui TopbarImage definida.")
+        return
+    end
+
+    LastImageLinks["Topbar"] = nil                      -- ✅
+    ProcessAndApplyImage(imageLabel, themeImg, "Topbar")   -- ✅
+    CurrentImageSettings.TopbarImage = themeImg
+    SaveImageSettings(CurrentImageSettings)
 end
 
 function MyLibrary:SetHubImageTransparency(value)
@@ -1099,43 +1218,32 @@ function MyLibrary:SetHubImageTransparency(value)
     end
 end
 
+function MyLibrary:SetTopbarImage(imageInput)
+    local imageLabel = MyLibrary.TopbarImageLabel
+    if not imageLabel then warn("TopbarImageLabel não encontrado.") return end
+    ProcessAndApplyImage(imageLabel, imageInput, "Topbar")   -- ✅
+    CurrentImageSettings.TopbarImage = imageInput
+    SaveImageSettings(CurrentImageSettings)
+end
+
 function MyLibrary:SetHubImage(imageInput)
     local imageLabel = MyLibrary.HubImageLabel
-    if not imageLabel then warn("HubImageLabel nÃ£o encontrado.") return end
-    local result = ProcessAndApplyImage(imageLabel, imageInput, "Hub")
+    if not imageLabel then warn("HubImageLabel não encontrado.") return end
+    local result = ProcessAndApplyImage(imageLabel, imageInput, "Hub")   -- ✅
     if result ~= "" then
         CurrentImageSettings.HubImage = imageInput
         SaveImageSettings(CurrentImageSettings)
     end
 end
 
-
-
 function MyLibrary:SetMinimizeImage(imageInput)
     local minimizeBtn = ScreenGui:FindFirstChild("MinimizeExternalButton")
-    if not minimizeBtn then
-        warn("MinimizeExternalButton nÃ£o encontrado.")
-        return
-    end
-    local result = ProcessAndApplyImage(minimizeBtn, imageInput, "minizebutton")
+    if not minimizeBtn then warn("MinimizeExternalButton não encontrado.") return end
+    local result = ProcessAndApplyImage(minimizeBtn, imageInput, "Minimize")   -- ✅
     if result ~= "" then
         CurrentImageSettings.MinimizeImage = imageInput
         SaveImageSettings(CurrentImageSettings)
     end
-end
-
-function MyLibrary:ResetHubImage()
-    local imageLabel = MyLibrary.HubImageLabel
-    if not imageLabel then return end
-    LastImageLinks["Hub"] = nil  -- ⚠️ força re-download se for link HTTP
-    ProcessAndApplyImage(imageLabel, DEFAULT_HUB_IMAGE, "Hub")
-end
-
-function MyLibrary:ResetMinimizeImage()
-    local minimizeBtn = ScreenGui:FindFirstChild("MinimizeExternalButton")
-    if not minimizeBtn then return end
-    LastImageLinks["minizebutton"] = nil  -- ⚠️ força re-download
-    ProcessAndApplyImage(minimizeBtn, DEFAULT_MINIMIZE_IMAGE, "minizebutton")
 end
 
 function MyLibrary:GetHubImage()
@@ -4432,16 +4540,20 @@ ConfigTab:AddDropdown({
 -- ou as constantes DEFAULT_* se o JSON estiver vazio
 -- ═══════════════════════════════════════════════════════
 task.spawn(function()
-    task.wait(0.1)  -- dá 1 frame pro GUI renderizar
+    task.wait(0.1)
 
-    -- Prioriza o valor salvo no JSON; se não tiver, usa a constante
-    local hubImg = (CurrentImageSettings.HubImage and CurrentImageSettings.HubImage ~= "" and CurrentImageSettings.HubImage) or DEFAULT_HUB_IMAGE
-    local minImg = (CurrentImageSettings.MinimizeImage and CurrentImageSettings.MinimizeImage ~= "" and CurrentImageSettings.MinimizeImage) or DEFAULT_MINIMIZE_IMAGE
-    local topImg = (CurrentImageSettings.TopbarImage and CurrentImageSettings.TopbarImage ~= "" and CurrentImageSettings.TopbarImage) or DEFAULT_TOP_BAR_IMAGE
+    local hubImg = GetThemeImage("HubImage")
+    local minImg = GetThemeImage("MinimizeImage")
+    local topImg = GetThemeImage("TopbarImage")
 
-    ProcessAndApplyImage(MyLibrary.HubImageLabel, hubImg, "Hub")
-    ProcessAndApplyImage(MyLibrary.MinimizeExternalButton, minImg, "minizebutton")
-    ProcessAndApplyImage(MyLibrary.TopbarImageLabel, topImg, "ImageTopbar")
+    local savedHub = CurrentImageSettings.HubImage
+    local savedMin = CurrentImageSettings.MinimizeImage
+    local savedTop = CurrentImageSettings.TopbarImage
+
+    -- Prioridade: JSON salvo → Imagem do tema
+    ProcessAndApplyImage(MyLibrary.HubImageLabel,           savedHub or hubImg, "Hub")       -- ✅
+    ProcessAndApplyImage(MyLibrary.MinimizeExternalButton,  savedMin or minImg, "Minimize")  -- ✅
+    ProcessAndApplyImage(MyLibrary.TopbarImageLabel,        savedTop or topImg, "Topbar")    -- ✅
 end)
 
     function Window:Set(Val1, Val2)
@@ -6609,11 +6721,34 @@ local ImageLabel = Create("ImageLabel", FrameHolder, {
 Make("Corner", ImageLabel, UDim.new(0, 6))
 
 -- ⚠️ Aplica a imagem aceitando ID OU link HTTP
+-- Dentro de AddDiscordInvite, SUBSTITUA o trecho:
 if Logo and Logo ~= "" then
     task.spawn(function()
-        -- nome único por AddDiscordInvite (usa contador pra não colidir se tiver vários)
-        local uniqueId = "DiscordInvite_" .. tostring(math.random(100000, 999999))
-        ProcessAndApplyImage(ImageLabel, Logo, uniqueId)
+        -- Busca o asset direto sem passar pelo sistema de imagens principal
+        local requestFn = request or http_request or (syn and syn.request)
+        local getAssetFn = getcustomasset or getsynasset
+
+        if Logo:find("https://") or Logo:find("http://") then
+            if requestFn and getAssetFn then
+                local uniqueId = "DiscordInvite_" .. tostring(math.random(100000, 999999))
+                local fileName = IMAGES_FOLDER .. "/" .. uniqueId .. ".png"
+                local ok, resp = pcall(requestFn, {
+                    Url = Logo,
+                    Method = "GET",
+                    Headers = {["User-Agent"] = "Mozilla/5.0"}
+                })
+                if ok and resp and resp.Body then
+                    pcall(writefile, fileName, resp.Body)
+                    ImageLabel.Image = getAssetFn(fileName)
+                end
+            end
+        else
+            local formatted = Logo
+            if not Logo:find("rbxassetid://") and not Logo:find("rbxasset://") then
+                formatted = "rbxassetid://" .. Logo
+            end
+            ImageLabel.Image = formatted
+        end
     end)
 end
 
